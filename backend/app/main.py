@@ -1,9 +1,12 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from .config import settings
 from .database import check_db_connection, Base, engine, SessionLocal
+from .services.telegram_notifications import start_telegram_worker
 from .routers import zones_router, reservations_router, payments_router, admin_router, auth_router, settings_router
 
 Base.metadata.create_all(bind=engine)
@@ -30,7 +33,18 @@ def _seed_settings():
 
 _seed_settings()
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    worker = start_telegram_worker()
+    try:
+        yield
+    finally:
+        if worker:
+            worker.set()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="App Web Reserva Zona de Parrilla",
     version="1.0.0",
     debug=settings.debug,
