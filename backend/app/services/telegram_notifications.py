@@ -16,6 +16,7 @@ from ..models.reservation import Reservation
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 5
+DEPARTMENT_CODE = re.compile(r"(?:[A-Za-z]{1,3}[- ]?)?[0-9]{1,5}(?:[- ]?[A-Za-z]{1,3})?")
 
 
 def utc_now() -> datetime:
@@ -97,10 +98,14 @@ def send_telegram(token: str, chat_id: str, message: str) -> Delivery:
 
 
 def notice_text(reservation: Reservation) -> str:
+    department = (reservation.usuario.departamento or "").strip() if reservation.usuario else ""
+    # La entrada es libre: limita el aviso a un código de departamento, nunca texto arbitrario.
+    label = department if DEPARTMENT_CODE.fullmatch(department) else "no identificado"
     return (
         "Nueva reserva de Zona de Parrilla\n"
         f"Fecha: {reservation.fecha:%d/%m/%Y}\n"
         f"Turno: {reservation.hora_inicio:%H:%M}–{reservation.hora_fin:%H:%M} (Lima)\n"
+        f"Departamento: {label}\n"
         "Estado al registrarse: pendiente de pago"
     )
 

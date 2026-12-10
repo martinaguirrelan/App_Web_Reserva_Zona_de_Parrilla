@@ -1,6 +1,6 @@
 # Avisos de reservas por Telegram
 
-El envío está desactivado por defecto. Las reservas hechas antes de activar la función no generan avisos retroactivos. Cada alta posterior almacena la reserva y un aviso pendiente en una transacción. El servidor envía fuera del flujo de reserva, a un único chat privado. El mensaje contiene solo fecha, turno y estado inicial.
+El envío está desactivado por defecto. Las reservas hechas antes de activar la función no generan avisos retroactivos. Cada alta posterior almacena la reserva y un aviso pendiente en una transacción. El servidor envía fuera del flujo de reserva, a un único chat privado. El mensaje contiene solo fecha, turno, código de departamento y estado inicial. Si el campo no tiene un formato de departamento válido, se muestra «no identificado». No se envían nombres, contactos, notas ni datos de pago.
 
 ## Activación
 
