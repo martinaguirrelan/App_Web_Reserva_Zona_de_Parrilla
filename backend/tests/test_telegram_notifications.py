@@ -26,13 +26,29 @@ class TelegramDeliveryTests(unittest.TestCase):
             text = notices.notice_text(Reservation(
                 fecha=date(2026, 12, 10), hora_inicio=time(9), hora_fin=time(22),
                 notas="private", codigo="private-code",
+                usuario=User(nombre="private-name", departamento="3B", email="private@example.org"),
             ))
             self.assertEqual(notices.send_telegram("123:fake", "1", text).state, "sent")
         self.assertIn("10/12/2026", text)
         self.assertIn("09:00–22:00", text)
+        self.assertIn("Departamento: 3B", text)
         self.assertNotIn("private", text)
         self.assertFalse(post.call_args.kwargs["allow_redirects"])
         self.assertEqual(set(post.call_args.kwargs["json"]), {"chat_id", "text"})
+
+    def test_department_only_accepts_unit_codes(self):
+        reservation = Reservation(fecha=date(2026, 12, 10), hora_inicio=time(9), hora_fin=time(22))
+        self.assertIn("Departamento: no identificado", notices.notice_text(reservation))
+        for value, expected in [
+            (" 301 ", "301"), ("A-302", "A-302"), ("PH 3", "PH 3"), ("3B", "3B"),
+            ("", "no identificado"), ("999888777", "no identificado"),
+            ("A@ejemplo.pe", "no identificado"), ("3B\nComentario", "no identificado"),
+        ]:
+            with self.subTest(value=value):
+                reservation.usuario = User(nombre="fixture", departamento=value)
+                message = notices.notice_text(reservation)
+                self.assertEqual(message.splitlines()[3], f"Departamento: {expected}")
+                self.assertEqual(len(message.splitlines()), 5)
 
     def test_rate_limit_honors_retry_after(self):
         response = Mock(status_code=429, ok=False)
@@ -66,7 +82,7 @@ class OutboxTests(unittest.TestCase):
         self.addCleanup(worker_sessions.stop)
 
     def seed(self, db, enabled):
-        user = User(nombre="test", departamento="test")
+        user = User(nombre="synthetic-name", departamento="301", email="synthetic@example.org")
         zone = Zone(nombre="test", precio_base=1)
         db.add_all((user, zone))
         db.flush()
@@ -140,6 +156,8 @@ class OutboxTests(unittest.TestCase):
             self.assertTrue(notices._deliver_one())
             self.assertFalse(notices._deliver_one())
             self.assertEqual(send.call_count, 2)
+            self.assertIn("Departamento: 301", send.call_args.args[2])
+            self.assertNotIn("synthetic", send.call_args.args[2])
         with self.sessions() as db:
             self.assertEqual(db.get(notices.TelegramNotice, ident).state, "sent")
             self.assertEqual(len(db.scalars(select(notices.TelegramNotice)).all()), 1)
