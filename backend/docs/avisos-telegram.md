@@ -2,6 +2,8 @@
 
 El envío está desactivado por defecto. Las reservas hechas antes de activar la función no generan avisos retroactivos. Cada alta posterior almacena la reserva y un aviso pendiente en una transacción. El servidor envía fuera del flujo de reserva, a un único chat privado. El mensaje contiene solo fecha, turno, código de departamento y estado inicial. Si el campo no tiene un formato de departamento válido, se muestra «no identificado». No se envían nombres, contactos, notas ni datos de pago.
 
+La confirmación administrativa del pago genera un segundo aviso privado: «Pago confirmado en Zona de Parrilla». Solo un cambio efectivo al estado Pago confirmado crea el evento, en la misma transacción que guarda ese estado. Cargar un comprobante, repetir el mismo estado o cambiar a otros estados no genera ese aviso. El evento no incluye importes, medios, comprobantes ni datos bancarios. No se envían confirmaciones históricas de manera retroactiva.
+
 ## Activación
 
 1. Crear un bot de uso exclusivo para este aviso con @BotFather. Abrir su chat desde la cuenta destinataria y tocar Iniciar. No añadirlo a grupos.

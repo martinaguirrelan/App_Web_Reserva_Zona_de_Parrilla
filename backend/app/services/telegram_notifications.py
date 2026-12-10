@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 import re
 from threading import Event, Thread
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import requests
 from sqlalchemy import DDL, DateTime, ForeignKey, String, Uuid, event, select, update
@@ -24,12 +24,7 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-class TelegramNotice(Base):
-    __tablename__ = "reservation_telegram_outbox"
-
-    reservation_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey("reservas.id", ondelete="CASCADE"), primary_key=True
-    )
+class NoticeDeliveryFields:
     state: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     attempts: Mapped[int] = mapped_column(default=0)
     due_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
@@ -37,12 +32,30 @@ class TelegramNotice(Base):
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
-event.listen(
-    TelegramNotice.__table__,
-    "after_create",
-    DDL("ALTER TABLE reservation_telegram_outbox ENABLE ROW LEVEL SECURITY")
-    .execute_if(dialect="postgresql"),
-)
+class TelegramNotice(NoticeDeliveryFields, Base):
+    __tablename__ = "reservation_telegram_outbox"
+
+    reservation_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("reservas.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class TelegramPaymentNotice(NoticeDeliveryFields, Base):
+    __tablename__ = "reservation_telegram_payment_outbox"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    reservation_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("reservas.id", ondelete="CASCADE"), index=True
+    )
+
+
+for notice_table in (TelegramNotice.__table__, TelegramPaymentNotice.__table__):
+    event.listen(
+        notice_table,
+        "after_create",
+        DDL("ALTER TABLE %(fullname)s ENABLE ROW LEVEL SECURITY")
+        .execute_if(dialect="postgresql"),
+    )
 
 
 def configured() -> bool:
@@ -57,6 +70,11 @@ def enqueue_reservation_notice(db: Session, reservation: Reservation) -> None:
     if configured():
         db.flush()
         db.add(TelegramNotice(reservation_id=reservation.id))
+
+
+def enqueue_payment_notice(db: Session, reservation: Reservation) -> None:
+    if configured():
+        db.add(TelegramPaymentNotice(reservation_id=reservation.id))
 
 
 @dataclass(frozen=True)
@@ -97,36 +115,42 @@ def send_telegram(token: str, chat_id: str, message: str) -> Delivery:
     return Delivery("uncertain")
 
 
-def notice_text(reservation: Reservation) -> str:
+def notice_text(reservation: Reservation, *, payment_confirmed: bool = False) -> str:
     department = (reservation.usuario.departamento or "").strip() if reservation.usuario else ""
     # La entrada es libre: limita el aviso a un código de departamento, nunca texto arbitrario.
     label = department if DEPARTMENT_CODE.fullmatch(department) else "no identificado"
+    title = "Pago confirmado en Zona de Parrilla" if payment_confirmed else "Nueva reserva de Zona de Parrilla"
+    status = "Estado: pago confirmado" if payment_confirmed else "Estado al registrarse: pendiente de pago"
     return (
-        "Nueva reserva de Zona de Parrilla\n"
+        f"{title}\n"
         f"Fecha: {reservation.fecha:%d/%m/%Y}\n"
         f"Turno: {reservation.hora_inicio:%H:%M}–{reservation.hora_fin:%H:%M} (Lima)\n"
         f"Departamento: {label}\n"
-        "Estado al registrarse: pendiente de pago"
+        f"{status}"
     )
 
 
-def _claim_one():
+def _notice_key(model):
+    return model.id if model is TelegramPaymentNotice else model.reservation_id
+
+
+def _claim_one(model=TelegramNotice):
     now = utc_now()
     with SessionLocal.begin() as db:
         stale = db.execute(
-            update(TelegramNotice)
+            update(model)
             .where(
-                TelegramNotice.state == "sending",
-                TelegramNotice.claimed_at < now - timedelta(minutes=2),
+                model.state == "sending",
+                model.claimed_at < now - timedelta(minutes=2),
             )
             .values(state="uncertain")
         ).rowcount
         if stale:
             logger.warning("Telegram: %s entrega(s) sin confirmación; no se reenviarán automáticamente", stale)
         notice = db.scalars(
-            select(TelegramNotice)
-            .where(TelegramNotice.state == "pending", TelegramNotice.due_at <= now)
-            .order_by(TelegramNotice.due_at, TelegramNotice.reservation_id)
+            select(model)
+            .where(model.state == "pending", model.due_at <= now)
+            .order_by(model.due_at, _notice_key(model))
             .with_for_update(skip_locked=True)
             .limit(1)
         ).first()
@@ -139,14 +163,16 @@ def _claim_one():
         notice.state = "sending"
         notice.attempts += 1
         notice.claimed_at = now
-        return notice.reservation_id, notice.attempts, notice_text(reservation)
+        payment = model is TelegramPaymentNotice
+        notice_id = notice.id if payment else notice.reservation_id
+        return notice_id, notice.attempts, notice_text(reservation, payment_confirmed=payment)
 
 
-def _deliver_one() -> bool:
-    claimed = _claim_one()
+def _deliver_one(model=TelegramNotice) -> bool:
+    claimed = _claim_one(model)
     if claimed is None:
         return False
-    reservation_id, attempt, message = claimed
+    notice_id, attempt, message = claimed
     delivery = send_telegram(
         settings.telegram_bot_token.get_secret_value(), settings.telegram_chat_id, message
     )
@@ -156,11 +182,11 @@ def _deliver_one() -> bool:
     now = utc_now()
     with SessionLocal.begin() as db:
         db.execute(
-            update(TelegramNotice)
+            update(model)
             .where(
-                TelegramNotice.reservation_id == reservation_id,
-                TelegramNotice.state == "sending",
-                TelegramNotice.attempts == attempt,
+                _notice_key(model) == notice_id,
+                model.state == "sending",
+                model.attempts == attempt,
             )
             .values(
                 state=state,
@@ -186,7 +212,11 @@ def start_telegram_worker() -> Event | None:
         while not stop.is_set():
             try:
                 for _ in range(5):
-                    if stop.is_set() or not _deliver_one():
+                    if stop.is_set():
+                        break
+                    created = _deliver_one()
+                    confirmed = _deliver_one(TelegramPaymentNotice)
+                    if not (created or confirmed):
                         break
             except Exception:
                 # No volcar excepciones HTTP ni URLs que podrían incluir el token.
