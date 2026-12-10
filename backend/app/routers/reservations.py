@@ -8,6 +8,7 @@ from ..models.reservation import Reservation
 from ..models.zone import Zone
 from ..models.user import User
 from ..schemas.reservation import ReservationCreate, ReservationResponse
+from ..services.telegram_notifications import enqueue_reservation_notice
 from ..services.reservation_service import (
     check_date_availability,
     get_available_slots,
@@ -80,6 +81,7 @@ def create_reservation(data: ReservationCreate, db: Session = Depends(get_db)):
     db.add(reserva)
 
     try:
+        enqueue_reservation_notice(db, reserva)
         db.commit()
     except Exception:
         db.rollback()

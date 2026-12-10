@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +36,11 @@ class Settings(BaseSettings):
     # Supabase Storage (recomendado — bucket público "vouchers")
     use_supabase_storage: bool = True
     supabase_storage_bucket: str = "vouchers"
+
+    # Telegram: desactivado por defecto. Guardar el token solo en Render.
+    telegram_notifications_enabled: bool = False
+    telegram_bot_token: SecretStr = SecretStr("")
+    telegram_chat_id: str = ""
 
     # Habilitar OneDrive (False = fallback a almacenamiento local en /tmp)
     use_onedrive: bool = False
