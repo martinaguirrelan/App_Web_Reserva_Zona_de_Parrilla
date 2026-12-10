@@ -15,6 +15,8 @@ from sqlalchemy.orm import sessionmaker
 from app.database import get_db
 from app.models import Reservation, User, Zone
 from app.routers.reservations import router
+from app.routers.admin import router as admin_router
+from app.routers.auth import get_current_admin
 from app.services import telegram_notifications as notices
 
 
@@ -171,3 +173,83 @@ class OutboxTests(unittest.TestCase):
         self.assertIsNone(notices._claim_one())
         with self.sessions() as db:
             self.assertEqual(db.get(notices.TelegramNotice, ident).state, "uncertain")
+
+
+    def admin_app(self, authenticated=True):
+        app = FastAPI()
+        app.include_router(admin_router, prefix="/api")
+
+        def isolated_db():
+            with self.sessions() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = isolated_db
+        if authenticated:
+            app.dependency_overrides[get_current_admin] = lambda: "test-admin"
+        return app
+
+    def test_payment_notice_only_for_effective_confirmation(self):
+        with self.sessions.begin() as db:
+            ident = self.seed(db, True)
+        path = f"/api/admin/reservations/{ident}/estado"
+        with TestClient(self.admin_app()) as client, patch.object(
+            notices, "configured", return_value=True
+        ), patch.object(notices.requests, "post") as telegram:
+            # Subir un comprobante deja "en revisión"; no equivale a confirmar.
+            for state, expected in [("en_revision", 0), ("confirmada", 1),
+                                    ("confirmada", 1), ("cancelada", 1),
+                                    ("confirmada", 2)]:
+                response = client.patch(path, json={"estado": state})
+                self.assertEqual(response.status_code, 200, response.text)
+                with self.sessions() as db:
+                    rows = db.scalars(select(notices.TelegramPaymentNotice)).all()
+                    self.assertEqual(len(rows), expected)
+                    self.assertTrue(all(row.reservation_id == ident for row in rows))
+                    self.assertEqual(len(db.scalars(select(notices.TelegramNotice)).all()), 1)
+            telegram.assert_not_called()
+
+    def test_payment_notice_delivery_omits_financial_and_contact_data(self):
+        with self.sessions.begin() as db:
+            ident = self.seed(db, False)
+            reservation = db.get(Reservation, ident)
+            reservation.banco_nombre = "private-bank"
+            reservation.cuenta_numero = "private-account"
+            reservation.estado = "confirmada"
+            with patch.object(notices, "configured", return_value=True):
+                notices.enqueue_payment_notice(db, reservation)
+        with patch.object(notices, "send_telegram", return_value=notices.Delivery("sent")) as send:
+            self.assertFalse(notices._deliver_one())
+            self.assertTrue(notices._deliver_one(notices.TelegramPaymentNotice))
+            self.assertFalse(notices._deliver_one(notices.TelegramPaymentNotice))
+            send.assert_called_once()
+            message = send.call_args.args[2]
+        self.assertIn("Pago confirmado en Zona de Parrilla", message)
+        self.assertIn("Departamento: 301", message)
+        self.assertIn("Estado: pago confirmado", message)
+        for value in ("private-bank", "private-account", "synthetic", "TEST", "pendiente de pago"):
+            self.assertNotIn(value, message)
+        with self.sessions() as db:
+            self.assertEqual(db.scalars(select(notices.TelegramPaymentNotice)).one().state, "sent")
+
+    def test_payment_notice_rollback_also_reverts_status(self):
+        with self.sessions.begin() as db:
+            ident = self.seed(db, False)
+        with self.sessions() as db, patch.object(notices, "configured", return_value=True):
+            reservation = db.get(Reservation, ident)
+            reservation.estado = "confirmada"
+            notices.enqueue_payment_notice(db, reservation)
+            db.flush()
+            db.rollback()
+        with self.sessions() as db:
+            self.assertEqual(db.get(Reservation, ident).estado, "pendiente_pago")
+            self.assertFalse(db.scalars(select(notices.TelegramPaymentNotice)).all())
+
+    def test_payment_notice_requires_admin(self):
+        with self.sessions.begin() as db:
+            ident = self.seed(db, False)
+        with TestClient(self.admin_app(authenticated=False)) as client:
+            response = client.patch(f"/api/admin/reservations/{ident}/estado", json={"estado": "confirmada"})
+        self.assertEqual(response.status_code, 401)
+        with self.sessions() as db:
+            self.assertEqual(db.get(Reservation, ident).estado, "pendiente_pago")
+            self.assertFalse(db.scalars(select(notices.TelegramPaymentNotice)).all())

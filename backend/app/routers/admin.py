@@ -17,6 +17,7 @@ from ..models.payment import Payment
 from ..models.setting import SystemSetting
 from ..schemas.zone import ZoneCreate, ZoneUpdate, ZoneResponse
 from ..schemas.reservation import ReservationResponse, ReservationStatusUpdate
+from ..services.telegram_notifications import enqueue_payment_notice
 from .auth import get_current_admin
 
 
@@ -92,10 +93,17 @@ def update_estado(
     if data.estado not in VALID_STATES:
         raise HTTPException(status_code=400, detail=f"Estado inválido. Opciones: {VALID_STATES}")
 
-    reserva = db.query(Reservation).filter(Reservation.id == reservation_id).first()
+    reserva = (
+        db.query(Reservation)
+        .filter(Reservation.id == reservation_id)
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
     if not reserva:
         raise HTTPException(status_code=404, detail="Reserva no encontrada")
 
+    payment_confirmed = data.estado == "confirmada" and reserva.estado != "confirmada"
     reserva.estado = data.estado
     if data.notas_admin and reserva.pagos:
         reserva.pagos[-1].notas_admin = data.notas_admin
@@ -104,6 +112,8 @@ def update_estado(
     if data.monto_limpieza is not None:
         reserva.monto_limpieza = data.monto_limpieza
 
+    if payment_confirmed:
+        enqueue_payment_notice(db, reserva)
     db.commit()
     return {"mensaje": "Estado actualizado", "estado": data.estado}
 
