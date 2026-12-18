@@ -249,7 +249,7 @@ def export_excel(
         "Garantía devuelta (S/.)", "Cargo limpieza (S/.)",
         "Refund residente (S/.)", "Neto en cuenta (S/.)",
         "Medio devolución", "Destino devolución",
-        "Notas", "Fecha creación",
+        "Notas", "Fecha creación", "Mes", "Año",
     ]
     ws.append(headers)
     for col, _ in enumerate(headers, 1):
@@ -293,6 +293,8 @@ def export_excel(
             _destino_devolucion(r) if es_terminada else "",
             r.notas or "",
             r.created_at.strftime("%d/%m/%Y %H:%M") if r.created_at else "",
+            r.fecha.month if r.fecha else None,
+            r.fecha.year if r.fecha else None,
         ])
 
     for col in ws.columns:
