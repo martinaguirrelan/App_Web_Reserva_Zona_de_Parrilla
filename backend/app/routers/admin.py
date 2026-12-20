@@ -3,7 +3,7 @@ from io import BytesIO
 from datetime import date
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 
@@ -18,6 +18,7 @@ from ..models.setting import SystemSetting
 from ..schemas.zone import ZoneCreate, ZoneUpdate, ZoneResponse
 from ..schemas.reservation import ReservationResponse, ReservationStatusUpdate
 from ..services.telegram_notifications import enqueue_payment_notice
+from ..services.expense_ledger import ExpenseMovement, expense_ledger, register_movement
 from .auth import get_current_admin
 
 
@@ -178,9 +179,7 @@ def get_stats(
         .all()
     )
 
-    gastos_totales = db.execute(
-        text("SELECT COALESCE(SUM(monto), 0) FROM public.gastos")
-    ).scalar_one()
+    gastos_totales = sum((g["salida_neta"] for g in expense_ledger(db)), Decimal("0"))
     saldo = _resumen_saldo(_neto_reservas(db), gastos_totales)
 
     ingresos_totales = (
@@ -237,12 +236,16 @@ class ExpenseResponse(BaseModel):
     fecha: date | None
 
 
-@router.get("/expenses", response_model=list[ExpenseResponse])
+@router.get("/expenses")
 def list_expenses(db: Session = Depends(get_db), _: str = Depends(get_current_admin)):
-    return db.execute(text(
-        "SELECT codigo, concepto, fecha, monto FROM public.gastos "
-        "ORDER BY fecha DESC NULLS LAST, codigo"
-    )).mappings().all()
+    return expense_ledger(db)
+
+
+@router.post("/expenses/{codigo}/movements", status_code=204)
+def add_expense_movement(codigo: str, data: ExpenseMovement, db: Session = Depends(get_db),
+                         admin: str = Depends(get_current_admin)):
+    register_movement(db, codigo, data, admin)
+    return Response(status_code=204)
 
 
 @router.post("/expenses", response_model=ExpenseResponse, status_code=201)
@@ -351,11 +354,8 @@ def export_excel(
         max_len = max(len(str(cell.value or "")) for cell in col)
         ws.column_dimensions[col[0].column_letter].width = min(max_len + 4, 40)
 
-    gastos = db.execute(text(
-        "SELECT codigo, concepto, fecha, monto FROM public.gastos "
-        "ORDER BY fecha DESC NULLS LAST, codigo"
-    )).mappings().all()
-    gastos_totales = sum((gasto["monto"] for gasto in gastos), Decimal("0"))
+    gastos = expense_ledger(db)
+    gastos_totales = sum((gasto["salida_neta"] for gasto in gastos), Decimal("0"))
     # El saldo general conserva el mismo alcance que el panel, incluso con filtro.
     neto_reservas = _neto_reservas(db) if estado else sum(
         (_neto_en_cuenta(r) for r in reservas), Decimal("0")
@@ -364,27 +364,52 @@ def export_excel(
     hoja_gastos = wb.create_sheet("Gastos")
     hoja_gastos.append(["Resumen general", None, None, "Monto (S/.)"])
     hoja_gastos.append(["Neto de reservas", None, None, saldo["ingresos_confirmados"]])
-    hoja_gastos.append(["Total de gastos", None, None, saldo["gastos_totales"]])
+    hoja_gastos.append(["Salidas netas (gastos y préstamos)", None, None, saldo["gastos_totales"]])
     hoja_gastos.append(["Saldo después de gastos", None, None, saldo["saldo_en_cuenta"]])
     hoja_gastos.append([])
-    hoja_gastos.append(["Código", "Concepto", "Fecha", "Monto (S/.)"])
+    hoja_gastos.append(["Código", "Concepto", "Fecha", "Monto (S/.)", "Tipo", "Estado",
+                        "Devuelto (S/.)", "Pendiente (S/.)", "Salida neta (S/.)"])
     for gasto in gastos:
-        hoja_gastos.append([gasto["codigo"], gasto["concepto"], gasto["fecha"], gasto["monto"]])
-        hoja_gastos.cell(hoja_gastos.max_row, 2).data_type = "s"
+        estado_gasto = ("Anulado" if gasto["anulado"] else
+                        ("Pendiente" if gasto["pendiente"] else "Devuelto") if gasto["tipo"] == "prestamo" else "Registrado")
+        hoja_gastos.append([gasto["codigo"], gasto["concepto"], gasto["fecha"], Decimal(str(gasto["monto"])),
+                            "Préstamo" if gasto["tipo"] == "prestamo" else "Gasto", estado_gasto,
+                            gasto["devuelto"], gasto["pendiente"], gasto["salida_neta"]])
+        for column in (1, 2):
+            hoja_gastos.cell(hoja_gastos.max_row, column).data_type = "s"
         hoja_gastos.cell(hoja_gastos.max_row, 3).number_format = "dd/mm/yyyy"
+    if any(g["movimientos"] for g in gastos):
+        history = wb.create_sheet("Movimientos gastos")
+        history.append(["Gasto origen", "Movimiento", "Fecha", "Monto (S/.)", "Referencia"])
+        labels = {"prestamo": "Clasificación como préstamo", "anulacion": "Anulación", "devolucion": "Devolución"}
+        for gasto in gastos:
+            for movement in gasto["movimientos"]:
+                history.append([gasto["codigo"], labels[movement["tipo"]], movement["fecha"],
+                                Decimal(str(movement["monto"])), movement["referencia"]])
+                for column in (1, 5):
+                    history.cell(history.max_row, column).data_type = "s"
+                history.cell(history.max_row, 3).number_format = "dd/mm/yyyy"
+                history.cell(history.max_row, 4).number_format = "#,##0.00"
+        for cell in history[1]:
+            cell.font = header_font
+            cell.fill = header_fill
+        for column, width in {"A": 40, "B": 32, "C": 16, "D": 18, "E": 52}.items():
+            history.column_dimensions[column].width = width
+        history.freeze_panes = "A2"
     for fila in (1, 6):
         for cell in hoja_gastos[fila]:
             cell.fill = header_fill
             cell.font = header_font
     hoja_gastos["A4"].font = Font(bold=True)
     hoja_gastos["D4"].font = Font(bold=True)
-    for cell in hoja_gastos["D"]:
-        if cell.data_type == "n" and cell.value is not None:
-            cell.number_format = "#,##0.00"
-    for columna, ancho in {"A": 26, "B": 44, "C": 16, "D": 18}.items():
+    for column in ("D", "G", "H", "I"):
+        for cell in hoja_gastos[column]:
+            if cell.data_type == "n" and cell.value is not None:
+                cell.number_format = "#,##0.00"
+    for columna, ancho in {"A": 38, "B": 44, "C": 16, "D": 18, "E": 16, "F": 16, "G": 18, "H": 18, "I": 18}.items():
         hoja_gastos.column_dimensions[columna].width = ancho
     hoja_gastos.freeze_panes = "A7"
-    hoja_gastos.auto_filter.ref = f"A6:D{hoja_gastos.max_row}"
+    hoja_gastos.auto_filter.ref = f"A6:I{hoja_gastos.max_row}"
 
     buf = BytesIO()
     wb.save(buf)
