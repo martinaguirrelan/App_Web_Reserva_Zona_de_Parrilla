@@ -444,7 +444,7 @@ export default function AdminPage() {
                   <span className="stat-value">{formatCurrency(stats.ingresos_confirmados)}</span>
                 </div>
                 <div className="stat-card">
-                  <span className="stat-label">Total de gastos</span>
+                  <span className="stat-label">Salidas netas</span>
                   <span className="stat-value">{Number.isFinite(stats.gastos_totales) ? formatCurrency(stats.gastos_totales) : 'No disponible'}</span>
                 </div>
                 <div className="stat-card">
