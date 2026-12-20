@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from ..database import get_db
 from ..config import settings
@@ -218,8 +218,58 @@ def get_stats(
     }
 
 
-# ── Exportar Excel ────────────────────────────────────────────────────────────
+class ExpenseCreate(BaseModel):
+    request_id: UUID
+    concepto: str = Field(min_length=1, max_length=160)
+    monto: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    fecha: date
 
+    @field_validator("concepto", mode="before")
+    @classmethod
+    def strip_concept(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class ExpenseResponse(BaseModel):
+    codigo: str
+    concepto: str
+    monto: Decimal
+    fecha: date | None
+
+
+@router.get("/expenses", response_model=list[ExpenseResponse])
+def list_expenses(db: Session = Depends(get_db), _: str = Depends(get_current_admin)):
+    return db.execute(text(
+        "SELECT codigo, concepto, fecha, monto FROM public.gastos "
+        "ORDER BY fecha DESC NULLS LAST, codigo"
+    )).mappings().all()
+
+
+@router.post("/expenses", response_model=ExpenseResponse, status_code=201)
+def create_expense(
+    data: ExpenseCreate, db: Session = Depends(get_db),
+    _: str = Depends(get_current_admin),
+):
+    params = {"codigo": f"G-{data.request_id.hex}", "concepto": data.concepto,
+              "fecha": data.fecha, "monto": data.monto}
+    existing = db.execute(text(
+        "INSERT INTO public.gastos (codigo, concepto, fecha, monto) "
+        "VALUES (:codigo, :concepto, :fecha, :monto) "
+        "ON CONFLICT (codigo) DO NOTHING "
+        "RETURNING codigo, concepto, fecha, monto"
+    ), params).mappings().one_or_none()
+    if existing is None:
+        existing = db.execute(text(
+            "SELECT codigo, concepto, fecha, monto FROM public.gastos WHERE codigo = :codigo"
+        ), {"codigo": params["codigo"]}).mappings().one()
+        saved = ExpenseResponse.model_validate(dict(existing))
+        if any(getattr(saved, key) != params[key] for key in ("concepto", "fecha", "monto")):
+            raise HTTPException(409, "El gasto ya se guardó con otros datos. Actualiza el listado.")
+    db.commit()
+    return existing
+
+
+# ── Exportar Excel ────────────────────────────────────────────────────────────
 @router.get("/reservations/export")
 def export_excel(
     estado: str | None = None,
