@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import ExpensesPanel from './ExpensesPanel'
 import StatusBadge from '../components/StatusBadge/StatusBadge'
 import { SkeletonBlock } from '../components/Skeleton/Skeleton'
 import {
@@ -396,12 +397,13 @@ export default function AdminPage() {
 
       <div className="admin-header">
         <h1>Panel de administración</h1>
-        <p>Gestioná reservas y zonas del sistema.</p>
+        <p>Gestiona las reservas, los gastos y las zonas del sistema.</p>
       </div>
 
       <div className="admin-tabs">
         <button className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>Dashboard</button>
         <button className={tab === 'reservas' ? 'active' : ''} onClick={() => setTab('reservas')}>Reservas</button>
+        <button className={tab === 'gastos' ? 'active' : ''} onClick={() => setTab('gastos')}>Gastos</button>
         <button className={tab === 'zonas' ? 'active' : ''} onClick={() => setTab('zonas')}>Zonas y precios</button>
         <button className={tab === 'configuracion' ? 'active' : ''} onClick={() => setTab('configuracion')}>Configuración</button>
       </div>
@@ -698,6 +700,8 @@ export default function AdminPage() {
           )}
         </div>
       )}
+
+      {tab === 'gastos' && <ExpensesPanel />}
 
       {/* ── TAB ZONAS ─────────────────────────────────────────────────────── */}
       {tab === 'zonas' && (

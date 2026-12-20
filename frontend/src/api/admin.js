@@ -37,3 +37,7 @@ export const adminDeactivateZone = (id) =>
   client.delete(`/admin/zones/${id}`).then((r) => r.data)
 
 export const adminSeed = () => client.post('/admin/seed').then((r) => r.data)
+
+// Gastos generales
+export const adminGetExpenses = () => client.get('/admin/expenses').then((r) => r.data)
+export const adminCreateExpense = (data) => client.post('/admin/expenses', data).then((r) => r.data)
