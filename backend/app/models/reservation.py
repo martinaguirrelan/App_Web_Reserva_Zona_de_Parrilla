@@ -19,6 +19,7 @@ class Reservation(Base):
     fecha = Column(Date, nullable=False)
     hora_inicio = Column(Time, nullable=False)
     hora_fin = Column(Time, nullable=False)
+    hora_inicio_evento = Column(Time, nullable=True)
     estado = Column(
         SAEnum(
             "pendiente_pago", "en_revision", "confirmada", "rechazada", "cancelada",

@@ -652,7 +652,10 @@ export default function AdminPage() {
                       </td>
                       <td>{r.zona.nombre}</td>
                       <td>{formatDateShort(r.fecha)}</td>
-                      <td className="col-time">{r.hora_inicio.slice(0,5)} – {r.hora_fin.slice(0,5)}</td>
+                      <td className="col-time">
+                        {r.hora_inicio.slice(0,5)} – {r.hora_fin.slice(0,5)}
+                        {r.hora_inicio_evento && <><br /><small>Evento: {r.hora_inicio_evento.slice(0,5)}</small></>}
+                      </td>
                       <td>{formatCurrency(r.monto_total)}</td>
                       <td><StatusBadge estado={r.estado} /></td>
                       <td>

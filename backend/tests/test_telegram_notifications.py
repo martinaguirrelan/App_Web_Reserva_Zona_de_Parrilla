@@ -116,15 +116,33 @@ class OutboxTests(unittest.TestCase):
         with TestClient(app) as client, patch.object(
             notices, "configured", return_value=True
         ), patch.object(notices.requests, "post") as telegram:
-            response = client.post("/api/reservations/", json={
-                "nombre": "Fixture", "departamento": "TEST", "zone_id": zone_id,
+            payload = {
+                "nombre": "Fixture", "departamento": "301", "zone_id": zone_id,
                 "fecha": (date.today() + timedelta(days=7)).isoformat(), "turno": "dia",
-            })
+            }
+            for invalid in ("", "08:59", "22:00", "23:00", "9:00", "14:30:02", "14:30Z"):
+                with self.subTest(invalid=invalid):
+                    response = client.post("/api/reservations/", json={**payload, "hora_inicio_evento": invalid})
+                    self.assertEqual(response.status_code, 422, response.text)
+            response = client.post("/api/reservations/", json={**payload, "hora_inicio_evento": "14:30"})
+            self.assertEqual(response.status_code, 201, response.text)
+            data = response.json()
+            self.assertEqual(data["estado"], "pendiente_pago")
+            self.assertEqual(data["hora_inicio_evento"], "14:30:00")
+            self.assertEqual((data["hora_inicio"], data["hora_fin"]), ("09:00:00", "22:00:00"))
+            detail = client.get(f"/api/reservations/{data['codigo']}")
+            self.assertEqual(detail.json()["hora_inicio_evento"], "14:30:00")
+            duplicate = client.post("/api/reservations/", json={**payload, "hora_inicio_evento": "18:00"})
+            self.assertEqual(duplicate.status_code, 409)
             telegram.assert_not_called()
-        self.assertEqual(response.status_code, 201, response.text)
-        self.assertEqual(response.json()["estado"], "pendiente_pago")
         with self.sessions() as db:
             self.assertEqual(db.scalars(select(notices.TelegramNotice)).one().state, "pending")
+            reservation = db.scalars(select(Reservation)).one()
+            self.assertEqual(reservation.hora_inicio_evento, time(14, 30))
+            for confirmed in (False, True):
+                message = notices.notice_text(reservation, payment_confirmed=confirmed)
+                self.assertIn("Turno: 09:00–22:00 (Lima)", message)
+                self.assertIn("Inicio del evento: 14:30 (Lima)", message)
 
     def test_disabled_still_creates_a_reservation(self):
         with self.sessions.begin() as db:
