@@ -1,6 +1,7 @@
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import { useEffect } from 'react'
 import { formatCurrency, formatDateLong } from '../utils/format'
+import { formatoTurno, formatoInicioEvento } from '../utils/reservationTime'
 import './ConfirmationPage.css'
 
 export default function ConfirmationPage() {
@@ -40,11 +41,11 @@ export default function ConfirmationPage() {
             <span>Fecha</span><strong>{formatDateLong(reserva.fecha)}</strong>
           </div>
           <div className="cp-detail-row">
-            <span>Turno reservado</span><strong>{reserva.hora_inicio.slice(0,5)} – {reserva.hora_fin.slice(0,5)}</strong>
+            <span>Turno reservado</span><strong>{formatoTurno(reserva)}</strong>
           </div>
           {reserva.hora_inicio_evento && (
             <div className="cp-detail-row">
-              <span>Inicio del evento</span><strong>{reserva.hora_inicio_evento.slice(0,5)} (Lima)</strong>
+              <span>Inicio del evento</span><strong>{formatoInicioEvento(reserva.hora_inicio_evento, reserva)} (Lima)</strong>
             </div>
           )}
           <div className="cp-detail-row">

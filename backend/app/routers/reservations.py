@@ -15,7 +15,8 @@ from ..services.reservation_service import (
     get_available_slots,
     get_monthly_availability,
     generate_codigo,
-    TURNO_DIA,
+    horario_turno,
+    hora_dentro_del_turno,
 )
 
 router = APIRouter(prefix="/reservations", tags=["reservations"])
@@ -42,20 +43,16 @@ def monthly_calendar(
 
 @router.post("/", response_model=ReservationResponse, status_code=201)
 def create_reservation(data: ReservationCreate, db: Session = Depends(get_db)):
-    turno_key = data.turno if data.turno else "dia"
-    if turno_key not in TURNO_DIA:
-        turno_key = "dia"
-
-    hora_inicio, hora_fin, _ = TURNO_DIA[turno_key]
+    hora_inicio, hora_fin = horario_turno(data.fecha)
     hora_inicio_evento = None
     if data.hora_inicio_evento is not None:
         if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", data.hora_inicio_evento):
             raise HTTPException(422, "Indica la hora de inicio del evento en formato HH:MM.")
         hora_inicio_evento = time.fromisoformat(data.hora_inicio_evento)
-        if not hora_inicio <= hora_inicio_evento < hora_fin:
+        if not hora_dentro_del_turno(hora_inicio_evento, hora_inicio, hora_fin):
             raise HTTPException(
                 422,
-                f"El evento debe empezar desde las {hora_inicio:%H:%M} y antes de las {hora_fin:%H:%M} (hora de Lima).",
+                f"El evento debe empezar desde las {hora_inicio:%H:%M} y antes de las {hora_fin:%H:%M} del día siguiente (hora de Lima).",
             )
 
     zone = db.query(Zone).filter(Zone.id == data.zone_id, Zone.activa == True).first()

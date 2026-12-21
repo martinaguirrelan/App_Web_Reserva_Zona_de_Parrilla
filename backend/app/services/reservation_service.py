@@ -6,9 +6,16 @@ from sqlalchemy import and_
 from ..models.reservation import Reservation
 
 # Turno único: el espacio se reserva por día completo (exclusividad total)
-TURNO_DIA = {
-    "dia": (time(9, 0), time(22, 0), "Turno Completo (09:00 – 22:00)"),
-}
+def horario_turno(fecha: date) -> tuple[time, time]:
+    """Horario de Lima: el cierre corresponde al día siguiente."""
+    return time(9), time(1) if fecha.weekday() in (4, 5) else time(0)
+
+
+def hora_dentro_del_turno(hora: time, inicio: time, fin: time) -> bool:
+    if fin <= inicio:
+        return hora >= inicio or hora < fin
+    return inicio <= hora < fin
+
 
 # Estados que bloquean una fecha
 ESTADOS_ACTIVOS = ("pendiente_pago", "en_revision", "confirmada")
@@ -53,10 +60,11 @@ def check_availability(
 def get_available_slots(db: Session, zone_id, fecha: date) -> list[dict]:
     """Retorna el único turno diario con su disponibilidad."""
     disponible = check_date_availability(db, fecha)
-    key, (inicio, fin, label) = next(iter(TURNO_DIA.items()))
+    inicio, fin = horario_turno(fecha)
+    label = f"Turno Completo ({inicio:%H:%M} – {fin:%H:%M} del día siguiente)"
     return [
         {
-            "turno": key,
+            "turno": "dia",
             "label": label,
             "hora_inicio": inicio.strftime("%H:%M"),
             "hora_fin": fin.strftime("%H:%M"),

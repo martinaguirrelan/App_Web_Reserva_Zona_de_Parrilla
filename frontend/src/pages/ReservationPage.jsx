@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { createReservation } from '../api/reservations'
 import { getPaymentSettings } from '../api/settings'
 import { formatCurrency, formatDateLong } from '../utils/format'
+import { formatoTurno, formatoInicioEvento, inicioValido } from '../utils/reservationTime'
 import './ReservationPage.css'
 
 const BANCOS_PERU = [
@@ -19,9 +20,6 @@ const BANCOS_PERU = [
   'Banco de la Nación',
 ]
 
-const TURNO_INICIO = '09:00'
-const ULTIMO_INICIO = '21:59'
-
 const REFUND_METHODS = [
   { value: 'banco', label: 'Transferencia bancaria' },
   { value: 'plin',  label: 'Plin' },
@@ -35,6 +33,7 @@ export default function ReservationPage() {
   const zone  = state?.zone
   const fecha = state?.fecha
   const turno = state?.turno
+  const horario = state?.horario
 
   const [form, setForm] = useState({
     nombre: '', departamento: '', email: '', notas: '', hora_inicio_evento: '',
@@ -53,7 +52,7 @@ export default function ReservationPage() {
       .catch(() => {})
   }, [])
 
-  if (!zone || !fecha || !turno) {
+  if (!zone || !fecha || !turno || !horario) {
     return (
       <div className="rp-empty">
         <p>No hay datos de reserva. Volvé al calendario y seleccioná una fecha.</p>
@@ -68,8 +67,8 @@ export default function ReservationPage() {
     e.preventDefault()
     setError(null)
 
-    if (!form.hora_inicio_evento || form.hora_inicio_evento < TURNO_INICIO || form.hora_inicio_evento > ULTIMO_INICIO) {
-      setError('Indica una hora de inicio entre las 09:00 y las 21:59 (hora de Lima).')
+    if (!inicioValido(form.hora_inicio_evento, horario)) {
+      setError(`Indica una hora de inicio dentro del turno reservado: ${formatoTurno(horario)} (Lima), sin incluir la hora de cierre.`)
       return
     }
     if (!form.nombre.trim() || !form.departamento.trim()) {
@@ -152,11 +151,11 @@ export default function ReservationPage() {
             </div>
             <div className="rp-summary-row">
               <span>🏠 Turno reservado</span>
-              <strong>Turno Completo (09:00 – 22:00)</strong>
+              <strong>{formatoTurno(horario)}</strong>
             </div>
-            {form.hora_inicio_evento && (
+            {inicioValido(form.hora_inicio_evento, horario) && (
               <div className="rp-summary-row">
-                <span>Inicio del evento</span><strong>{form.hora_inicio_evento}</strong>
+                <span>Inicio del evento</span><strong>{formatoInicioEvento(form.hora_inicio_evento, horario)}</strong>
               </div>
             )}
             <div className="rp-summary-row rp-summary-total">
@@ -219,8 +218,6 @@ export default function ReservationPage() {
                 id="hora-inicio-evento"
                 name="hora_inicio_evento"
                 type="time"
-                min={TURNO_INICIO}
-                max={ULTIMO_INICIO}
                 step={60}
                 value={form.hora_inicio_evento}
                 onChange={handleChange}
@@ -229,7 +226,7 @@ export default function ReservationPage() {
                 disabled={loading}
               />
               <small className="opt" id="hora-inicio-evento-ayuda">
-                Hora de Lima. Puedes iniciar desde las 09:00 y antes de las 22:00. Tu reserva sigue siendo por el turno completo.
+                Hora de Lima. Elige una hora dentro de tu turno ({formatoTurno(horario)}), sin incluir la hora de cierre.
               </small>
             </div>
             <div className="field">
