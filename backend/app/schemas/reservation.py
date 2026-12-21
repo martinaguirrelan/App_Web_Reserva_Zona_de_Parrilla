@@ -13,6 +13,7 @@ class ReservationCreate(BaseModel):
     zone_id: UUID
     fecha: date
     turno: str
+    hora_inicio_evento: str | None = None
     notas: str | None = None
     banco_nombre: str | None = None
     cuenta_numero: str | None = None
@@ -28,6 +29,7 @@ class ReservationResponse(BaseModel):
     fecha: date
     hora_inicio: time
     hora_fin: time
+    hora_inicio_evento: time | None = None
     estado: str
     monto_total: Decimal
     notas: str | None

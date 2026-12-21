@@ -93,7 +93,10 @@ export default function ReservationDetailPage() {
           <div className="rdp-details">
             <div className="rdp-detail-row"><span>Zona</span><strong>{reserva.zona.nombre}</strong></div>
             <div className="rdp-detail-row"><span>Fecha</span><strong>{formatDateLong(reserva.fecha)}</strong></div>
-            <div className="rdp-detail-row"><span>Horario</span><strong>{reserva.hora_inicio.slice(0,5)} – {reserva.hora_fin.slice(0,5)}</strong></div>
+            <div className="rdp-detail-row"><span>Turno reservado</span><strong>{reserva.hora_inicio.slice(0,5)} – {reserva.hora_fin.slice(0,5)}</strong></div>
+            {reserva.hora_inicio_evento && (
+              <div className="rdp-detail-row"><span>Inicio del evento</span><strong>{reserva.hora_inicio_evento.slice(0,5)} (Lima)</strong></div>
+            )}
             <div className="rdp-detail-row"><span>Residente</span><strong>{reserva.usuario.nombre}</strong></div>
             <div className="rdp-detail-row"><span>Departamento</span><strong>{reserva.usuario.departamento}</strong></div>
             {reserva.notas && <div className="rdp-detail-row"><span>Notas</span><strong>{reserva.notas}</strong></div>}

@@ -16,6 +16,7 @@ with engine.connect() as _conn:
     _conn.execute(text("ALTER TABLE reservas ADD COLUMN IF NOT EXISTS refund_method VARCHAR(20)"))
     _conn.execute(text("ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cuenta_interbancaria VARCHAR(50)"))
     _conn.execute(text("ALTER TABLE reservas ADD COLUMN IF NOT EXISTS numero_celular_devolucion VARCHAR(20)"))
+    _conn.execute(text("ALTER TABLE reservas ADD COLUMN IF NOT EXISTS hora_inicio_evento TIME"))
     _conn.commit()
 
 # Seed de configuración de pago si la tabla está vacía

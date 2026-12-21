@@ -1,5 +1,6 @@
 from uuid import UUID
-from datetime import date
+from datetime import date, time
+import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -46,6 +47,16 @@ def create_reservation(data: ReservationCreate, db: Session = Depends(get_db)):
         turno_key = "dia"
 
     hora_inicio, hora_fin, _ = TURNO_DIA[turno_key]
+    hora_inicio_evento = None
+    if data.hora_inicio_evento is not None:
+        if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", data.hora_inicio_evento):
+            raise HTTPException(422, "Indica la hora de inicio del evento en formato HH:MM.")
+        hora_inicio_evento = time.fromisoformat(data.hora_inicio_evento)
+        if not hora_inicio <= hora_inicio_evento < hora_fin:
+            raise HTTPException(
+                422,
+                f"El evento debe empezar desde las {hora_inicio:%H:%M} y antes de las {hora_fin:%H:%M} (hora de Lima).",
+            )
 
     zone = db.query(Zone).filter(Zone.id == data.zone_id, Zone.activa == True).first()
     if not zone:
@@ -75,6 +86,7 @@ def create_reservation(data: ReservationCreate, db: Session = Depends(get_db)):
         numero_celular_devolucion=data.numero_celular_devolucion,
         hora_inicio=hora_inicio,
         hora_fin=hora_fin,
+        hora_inicio_evento=hora_inicio_evento,
         monto_total=zone.precio_base,
         notas=data.notas,
     )

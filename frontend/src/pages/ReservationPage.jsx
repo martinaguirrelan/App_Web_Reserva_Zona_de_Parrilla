@@ -19,6 +19,9 @@ const BANCOS_PERU = [
   'Banco de la Nación',
 ]
 
+const TURNO_INICIO = '09:00'
+const ULTIMO_INICIO = '21:59'
+
 const REFUND_METHODS = [
   { value: 'banco', label: 'Transferencia bancaria' },
   { value: 'plin',  label: 'Plin' },
@@ -34,7 +37,7 @@ export default function ReservationPage() {
   const turno = state?.turno
 
   const [form, setForm] = useState({
-    nombre: '', departamento: '', email: '', notas: '',
+    nombre: '', departamento: '', email: '', notas: '', hora_inicio_evento: '',
     refund_method: '',
     banco_nombre: '', cuenta_numero: '', cuenta_interbancaria: '',
     numero_celular_devolucion: '',
@@ -65,6 +68,10 @@ export default function ReservationPage() {
     e.preventDefault()
     setError(null)
 
+    if (!form.hora_inicio_evento || form.hora_inicio_evento < TURNO_INICIO || form.hora_inicio_evento > ULTIMO_INICIO) {
+      setError('Indica una hora de inicio entre las 09:00 y las 21:59 (hora de Lima).')
+      return
+    }
     if (!form.nombre.trim() || !form.departamento.trim()) {
       setError('Nombre y departamento son obligatorios.')
       return
@@ -107,6 +114,7 @@ export default function ReservationPage() {
         zone_id:      zone.id,
         fecha,
         turno,
+        hora_inicio_evento: form.hora_inicio_evento,
         notas:        form.notas.trim() || null,
         refund_method: form.refund_method,
         ...(form.refund_method === 'banco'
@@ -143,9 +151,14 @@ export default function ReservationPage() {
               <strong>{formatDateLong(fecha)}</strong>
             </div>
             <div className="rp-summary-row">
-              <span>🏠 Horario</span>
+              <span>🏠 Turno reservado</span>
               <strong>Turno Completo (09:00 – 22:00)</strong>
             </div>
+            {form.hora_inicio_evento && (
+              <div className="rp-summary-row">
+                <span>Inicio del evento</span><strong>{form.hora_inicio_evento}</strong>
+              </div>
+            )}
             <div className="rp-summary-row rp-summary-total">
               <span>Total</span>
               <strong>{formatCurrency(zone.precio_base)}</strong>
@@ -200,6 +213,25 @@ export default function ReservationPage() {
           {error && <div className="alert-error">{error}</div>}
 
           <form className="rp-form" onSubmit={handleSubmit}>
+            <div className="field">
+              <label htmlFor="hora-inicio-evento">Hora de inicio del evento <span className="req">*</span></label>
+              <input
+                id="hora-inicio-evento"
+                name="hora_inicio_evento"
+                type="time"
+                min={TURNO_INICIO}
+                max={ULTIMO_INICIO}
+                step={60}
+                value={form.hora_inicio_evento}
+                onChange={handleChange}
+                aria-describedby="hora-inicio-evento-ayuda"
+                required
+                disabled={loading}
+              />
+              <small className="opt" id="hora-inicio-evento-ayuda">
+                Hora de Lima. Puedes iniciar desde las 09:00 y antes de las 22:00. Tu reserva sigue siendo por el turno completo.
+              </small>
+            </div>
             <div className="field">
               <label>Nombre y apellido <span className="req">*</span></label>
               <input
