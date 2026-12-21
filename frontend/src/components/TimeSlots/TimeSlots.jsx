@@ -1,3 +1,4 @@
+import { formatoTurno } from '../../utils/reservationTime'
 import './TimeSlots.css'
 
 export default function TimeSlots({ slots, selectedTurno, onSelectTurno }) {
@@ -20,7 +21,7 @@ export default function TimeSlots({ slots, selectedTurno, onSelectTurno }) {
           >
             <span className="slot-icon">🏠</span>
             <span className="slot-label">{slot.label}</span>
-            <span className="slot-time">{slot.hora_inicio} – {slot.hora_fin}</span>
+            <span className="slot-time">{formatoTurno(slot)}</span>
             <span className={`slot-status ${slot.disponible ? 'disp' : 'ocup'}`}>
               {slot.disponible ? 'Disponible' : 'Fecha ocupada'}
             </span>

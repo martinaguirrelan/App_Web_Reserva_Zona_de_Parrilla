@@ -10,6 +10,7 @@ import {
 import { adminGetStats } from '../api/auth'
 import { formatCurrency, formatDateShort } from '../utils/format'
 import client from '../api/client'
+import { formatoTurno, formatoInicioEvento } from '../utils/reservationTime'
 import './AdminPage.css'
 
 const ESTADOS = ['', 'pendiente_pago', 'en_revision', 'confirmada', 'rechazada', 'cancelada', 'pendiente_devolucion']
@@ -653,8 +654,8 @@ export default function AdminPage() {
                       <td>{r.zona.nombre}</td>
                       <td>{formatDateShort(r.fecha)}</td>
                       <td className="col-time">
-                        {r.hora_inicio.slice(0,5)} – {r.hora_fin.slice(0,5)}
-                        {r.hora_inicio_evento && <><br /><small>Evento: {r.hora_inicio_evento.slice(0,5)}</small></>}
+                        {formatoTurno(r)}
+                        {r.hora_inicio_evento && <><br /><small>Evento: {formatoInicioEvento(r.hora_inicio_evento, r)}</small></>}
                       </td>
                       <td>{formatCurrency(r.monto_total)}</td>
                       <td><StatusBadge estado={r.estado} /></td>

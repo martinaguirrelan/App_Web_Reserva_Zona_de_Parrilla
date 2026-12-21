@@ -118,9 +118,9 @@ class OutboxTests(unittest.TestCase):
         ), patch.object(notices.requests, "post") as telegram:
             payload = {
                 "nombre": "Fixture", "departamento": "301", "zone_id": zone_id,
-                "fecha": (date.today() + timedelta(days=7)).isoformat(), "turno": "dia",
+                "fecha": "2027-01-10", "turno": "dia",
             }
-            for invalid in ("", "08:59", "22:00", "23:00", "9:00", "14:30:02", "14:30Z"):
+            for invalid in ("", "08:59", "00:00", "00:59", "9:00", "14:30:02", "14:30Z"):
                 with self.subTest(invalid=invalid):
                     response = client.post("/api/reservations/", json={**payload, "hora_inicio_evento": invalid})
                     self.assertEqual(response.status_code, 422, response.text)
@@ -129,7 +129,7 @@ class OutboxTests(unittest.TestCase):
             data = response.json()
             self.assertEqual(data["estado"], "pendiente_pago")
             self.assertEqual(data["hora_inicio_evento"], "14:30:00")
-            self.assertEqual((data["hora_inicio"], data["hora_fin"]), ("09:00:00", "22:00:00"))
+            self.assertEqual((data["hora_inicio"], data["hora_fin"]), ("09:00:00", "00:00:00"))
             detail = client.get(f"/api/reservations/{data['codigo']}")
             self.assertEqual(detail.json()["hora_inicio_evento"], "14:30:00")
             duplicate = client.post("/api/reservations/", json={**payload, "hora_inicio_evento": "18:00"})
@@ -141,7 +141,7 @@ class OutboxTests(unittest.TestCase):
             self.assertEqual(reservation.hora_inicio_evento, time(14, 30))
             for confirmed in (False, True):
                 message = notices.notice_text(reservation, payment_confirmed=confirmed)
-                self.assertIn("Turno: 09:00–22:00 (Lima)", message)
+                self.assertIn("Turno: 09:00–00:00 del día siguiente (Lima)", message)
                 self.assertIn("Inicio del evento: 14:30 (Lima)", message)
 
     def test_disabled_still_creates_a_reservation(self):

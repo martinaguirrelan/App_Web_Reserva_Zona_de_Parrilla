@@ -70,7 +70,7 @@ export default function HomePage() {
   }
 
   const handleReservar = () => {
-    navigate('/reservar', { state: { zone: selectedZone, fecha: selectedDate, turno: selectedTurno } })
+    navigate('/reservar', { state: { zone: selectedZone, fecha: selectedDate, turno: selectedTurno, horario: slotSeleccionado } })
   }
 
   // Memoizamos el slot seleccionado para no recalcular en cada render

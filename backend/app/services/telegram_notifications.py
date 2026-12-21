@@ -122,11 +122,14 @@ def notice_text(reservation: Reservation, *, payment_confirmed: bool = False) ->
     title = "Pago confirmado en Zona de Parrilla" if payment_confirmed else "Nueva reserva de Zona de Parrilla"
     status = "Estado: pago confirmado" if payment_confirmed else "Estado al registrarse: pendiente de pago"
     event_start = reservation.hora_inicio_evento
-    event_line = f"Inicio del evento: {event_start:%H:%M} (Lima)\n" if event_start is not None else ""
+    overnight = reservation.hora_fin < reservation.hora_inicio
+    end_suffix = " del día siguiente" if overnight else ""
+    event_suffix = " del día siguiente" if overnight and event_start is not None and event_start < reservation.hora_inicio else ""
+    event_line = f"Inicio del evento: {event_start:%H:%M}{event_suffix} (Lima)\n" if event_start is not None else ""
     return (
         f"{title}\n"
         f"Fecha: {reservation.fecha:%d/%m/%Y}\n"
-        f"Turno: {reservation.hora_inicio:%H:%M}–{reservation.hora_fin:%H:%M} (Lima)\n"
+        f"Turno: {reservation.hora_inicio:%H:%M}–{reservation.hora_fin:%H:%M}{end_suffix} (Lima)\n"
         f"{event_line}"
         f"Departamento: {label}\n"
         f"{status}"
