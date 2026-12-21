@@ -120,6 +120,14 @@ class OutboxTests(unittest.TestCase):
                 "nombre": "Fixture", "departamento": "301", "zone_id": zone_id,
                 "fecha": "2027-01-10", "turno": "dia",
             }
+            for without_time in (payload, {**payload, "hora_inicio_evento": None}):
+                response = client.post("/api/reservations/", json=without_time)
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertIn("recarga la página", response.json()["detail"])
+            with self.sessions() as db:
+                self.assertIsNone(db.scalars(select(Reservation)).first())
+                self.assertIsNone(db.scalars(select(User)).first())
+                self.assertIsNone(db.scalars(select(notices.TelegramNotice)).first())
             for invalid in ("", "08:59", "00:00", "00:59", "9:00", "14:30:02", "14:30Z"):
                 with self.subTest(invalid=invalid):
                     response = client.post("/api/reservations/", json={**payload, "hora_inicio_evento": invalid})
